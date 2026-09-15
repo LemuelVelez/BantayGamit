@@ -209,3 +209,7 @@ input[type="number"]::-moz-focus-inner{border:0;padding:0}
 @media(max-width:620px){
   .toolbar input[type="date"],.toolbar input[type="number"]{width:100%;flex:1 1 100%;min-width:0}
 }
+
+/* Mobile profile avatar visibility */
+@media(max-width:900px){.profile-button .profile-avatar{display:grid!important;visibility:visible!important;opacity:1!important}.profile-button .profile-copy{display:none!important}.profile-button .profile-avatar img{display:block!important;visibility:visible!important;opacity:1!important;width:100%;height:100%;object-fit:contain;object-position:center}}
+@media(max-width:480px){.profile-button{display:flex!important;align-items:center!important;justify-content:center!important;min-width:46px;width:46px;height:46px;padding:4px!important}.profile-button .profile-avatar{width:38px;height:38px;min-width:38px;flex:0 0 38px;padding:3px;background:#fff;border-radius:50%;overflow:hidden}}
