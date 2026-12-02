@@ -103,9 +103,10 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
     public function borrowRequestsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array
     {
         $status = trim((string) ($filters['status'] ?? ''));
+        $decision = trim((string)($filters['decision'] ?? ''));
         $q = trim((string) ($filters['q'] ?? ''));
         $count = $this->db->table('borrow_requests br')->join('users u', 'u.id=br.borrower_id');
-        $this->applyBorrowRequestFilters($count, $role, $userId, $status, $q);
+        $this->applyBorrowRequestFilters($count, $role, $userId, $status, $q, $decision);
         $total = $count->countAllResults();
         $page = $this->normalizePage($page, $perPage, $total);
 
@@ -114,9 +115,53 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
             ->join('users u', 'u.id=br.borrower_id')
             ->join('borrow_request_items bri', 'bri.borrow_request_id=br.id', 'left')
             ->groupBy('br.id');
-        $this->applyBorrowRequestFilters($rows, $role, $userId, $status, $q);
+        $this->applyBorrowRequestFilters($rows, $role, $userId, $status, $q, $decision);
         $result = $rows->orderBy('br.created_at', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
         return ['rows' => $result, 'total' => $total, 'page' => $page];
+    }
+
+    public function borrowingsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array
+    {
+        $statuses = match ($filters['return_status'] ?? '') {
+            'not_returned' => ['released','overdue'],
+            'overdue' => ['overdue'],
+            'returned' => ['returned'],
+            default => ['released','overdue','returned'],
+        };
+        $q = trim((string)($filters['q'] ?? ''));
+        $base = function () use ($role,$userId,$statuses,$q) {
+            $b = $this->db->table('borrow_requests br')->join('users u','u.id=br.borrower_id')->whereIn('br.status',$statuses);
+            if ($role === 'borrower') $b->where('br.borrower_id',$userId);
+            if ($q !== '') $b->groupStart()->like('br.request_number',$q)->orLike('u.display_name',$q)->groupEnd();
+            return $b;
+        };
+        $total = $base()->countAllResults();
+        $page = $this->normalizePage($page,$perPage,$total);
+        $rows = $base()->join('borrow_request_items bri','bri.borrow_request_id=br.id')->join('equipment e','e.id=bri.equipment_id')
+            ->select("br.id, br.request_number, br.status, br.borrower_id, br.released_at, br.expected_return_date, br.returned_at, u.display_name AS borrower_name, GROUP_CONCAT(CONCAT(bri.quantity_released,'× ',e.name) ORDER BY e.name SEPARATOR ', ') AS equipment_summary, COALESCE(SUM(bri.quantity_released),0) AS units_released",false)
+            ->groupBy('br.id')->orderBy("FIELD(br.status,'overdue','released','returned')",'',false)->orderBy('br.expected_return_date','ASC')->orderBy('br.returned_at','DESC')->limit($perPage,($page-1)*$perPage)->get()->getResultArray();
+        return ['rows'=>$rows,'total'=>$total,'page'=>$page];
+    }
+
+    public function userUnreturnedCounts(): array
+    {
+        $rows = $this->db->table('borrow_request_items bri')->join('borrow_requests br','br.id=bri.borrow_request_id')->whereIn('br.status',['released','overdue'])
+            ->select("br.borrower_id, COALESCE(SUM(bri.quantity_released-bri.quantity_returned),0) AS units, COUNT(DISTINCT CASE WHEN br.status='overdue' THEN br.id END) AS overdue_requests",false)->groupBy('br.borrower_id')->get()->getResultArray();
+        $counts = [];
+        foreach ($rows as $r) $counts[(int)$r['borrower_id']] = ['units'=>(int)$r['units'],'overdue'=>(int)$r['overdue_requests']];
+        return $counts;
+    }
+
+    public function userBorrowedItems(int $userId): array
+    {
+        return $this->db->table('borrow_request_items bri')->join('borrow_requests br','br.id=bri.borrow_request_id')->join('equipment e','e.id=bri.equipment_id')
+            ->where('br.borrower_id',$userId)->whereIn('br.status',['released','overdue','returned'])
+            ->select('br.id AS request_id, br.request_number, br.status, br.released_at, br.expected_return_date, br.returned_at, e.name AS equipment_name, e.asset_code, e.unit, bri.quantity_released, bri.quantity_returned, bri.condition_on_return')->orderBy('br.released_at','DESC')->get()->getResultArray();
+    }
+
+    public function userOpenRequests(int $userId): array
+    {
+        return array_values(array_filter($this->borrowRequests('borrower',$userId),static fn($r)=>in_array($r['status'],['pending','approved'],true)));
     }
 
     public function findBorrowRequest(int $id): ?array
@@ -210,16 +255,20 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
             ->join('equipment_locations l', 'l.id=e.location_id');
         if (! empty($filters['q'])) {
             $q = trim((string) $filters['q']);
-            $builder->groupStart()->like('e.name', $q)->orLike('e.asset_code', $q)->orLike('e.description', $q)->groupEnd();
+            $builder->groupStart()->like('e.name', $q)->orLike('e.asset_code', $q)->orLike('e.description', $q)->orLike('c.name',$q)->orLike('l.name',$q)->groupEnd();
         }
         if (! empty($filters['status'])) $builder->where('e.status', (string) $filters['status']);
         if (! empty($filters['category_id'])) $builder->where('e.category_id', (int) $filters['category_id']);
+        if (!empty($filters['location_id'])) $builder->where('e.location_id',(int)$filters['location_id']);
         return $builder;
     }
 
-    private function applyBorrowRequestFilters($builder, string $role, int $userId, string $status, string $q): void
+    private function applyBorrowRequestFilters($builder, string $role, int $userId, string $status, string $q, string $decision = ''): void
     {
         if ($role === 'borrower') $builder->where('br.borrower_id', $userId);
+        if ($decision === 'approved') $builder->whereIn('br.status',['approved','released','overdue','returned']);
+        elseif ($decision === 'disapproved') $builder->where('br.status','rejected');
+        elseif (in_array($decision,['pending','cancelled'],true)) $builder->where('br.status',$decision);
         if ($status !== '' && array_key_exists($status, config('BantayGamit')->requestStatuses)) $builder->where('br.status', $status);
         if ($q !== '') {
             $builder->groupStart()->like('br.request_number', $q)->orLike('br.purpose', $q)->orLike('u.display_name', $q)->groupEnd();

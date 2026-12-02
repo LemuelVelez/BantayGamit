@@ -110,7 +110,7 @@
     };
 
     const enhanceSelect = (select) => {
-        if (!(select instanceof HTMLSelectElement) || select.multiple || select.size > 1 || select.dataset.customSelect === 'ready') return null;
+        if (!(select instanceof HTMLSelectElement) || select.multiple || select.size > 1 || select.hasAttribute('data-native-select') || select.dataset.customSelect === 'ready') return null;
 
         const wrapper = document.createElement('div');
         wrapper.className = 'custom-select';

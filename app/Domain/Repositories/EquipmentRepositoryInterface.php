@@ -16,6 +16,10 @@ interface EquipmentRepositoryInterface
     public function availableQuantity(int $equipmentId, ?int $excludeRequestId = null): int;
     public function borrowRequests(string $role, int $userId, ?string $status = null): array;
     public function borrowRequestsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array;
+    public function borrowingsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array;
+    public function userUnreturnedCounts(): array;
+    public function userBorrowedItems(int $userId): array;
+    public function userOpenRequests(int $userId): array;
     public function findBorrowRequest(int $id): ?array;
     public function borrowRequestItems(int $requestId): array;
     public function notifications(int $userId, int $limit = 50): array;

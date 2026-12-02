@@ -34,7 +34,27 @@ if (! function_exists('role_label')) {
 if (! function_exists('status_label')) {
     function status_label(string $status): string
     {
-        return ucwords(str_replace('_', ' ', $status));
+        return match ($status) { 'approved' => 'APPROVED', 'rejected' => 'DISAPPROVED', 'request_rejected' => 'Request Disapproved', default => ucwords(str_replace('_', ' ', $status)) };
+    }
+}
+
+if (! function_exists('disapproval_message')) {
+    function disapproval_message(string $message): string
+    {
+        if (str_starts_with($message, 'Rejected borrowing request ')) return 'Disapproved borrowing request '.substr($message, strlen('Rejected borrowing request '));
+        return preg_replace('/^(Your request .+?) was rejected:/', '$1 was disapproved:', $message) ?? $message;
+    }
+}
+
+if (! function_exists('request_decision')) {
+    function request_decision(string $status): string
+    {
+        return match ($status) {
+            'approved','released','overdue','returned' => 'approved',
+            'rejected' => 'disapproved',
+            'cancelled' => 'cancelled',
+            default => 'pending',
+        };
     }
 }
 

@@ -64,8 +64,8 @@ class BorrowingService
 
     public function reject(int $requestId,int $officialId,string $reason): void
     {
-        $request=$this->requireRequest($requestId);$this->assertStaffActor($request,$officialId);$this->assertTransition($request['status'],'rejected');$reason=trim($reason);if($reason==='')throw new RuntimeException('A rejection reason is required.');
-        $db=db_connect();$db->transBegin();try{(new BorrowRequestModel())->update($requestId,['status'=>'rejected','approved_by'=>$officialId,'approved_at'=>date('Y-m-d H:i:s'),'rejection_reason'=>$reason]);$this->audit->log($officialId,'request_rejected','borrow_request',$requestId,'Rejected borrowing request '.$request['request_number']);$this->notifications->notify((int)$request['borrower_id'],'request_rejected','Your request '.$request['request_number'].' was rejected: '.$reason);if($db->transStatus()===false)throw new RuntimeException('Rejection failed.');$db->transCommit();}catch(\Throwable $e){$db->transRollback();throw $e;}
+        $request=$this->requireRequest($requestId);$this->assertStaffActor($request,$officialId);$this->assertTransition($request['status'],'rejected');$reason=trim($reason);if($reason==='')throw new RuntimeException('A reason for disapproval is required.');
+        $db=db_connect();$db->transBegin();try{(new BorrowRequestModel())->update($requestId,['status'=>'rejected','approved_by'=>$officialId,'approved_at'=>date('Y-m-d H:i:s'),'rejection_reason'=>$reason]);$this->audit->log($officialId,'request_rejected','borrow_request',$requestId,'Disapproved borrowing request '.$request['request_number']);$this->notifications->notify((int)$request['borrower_id'],'request_rejected','Your request '.$request['request_number'].' was disapproved: '.$reason);if($db->transStatus()===false)throw new RuntimeException('Disapproval failed.');$db->transCommit();}catch(\Throwable $e){$db->transRollback();throw $e;}
     }
 
     public function release(int $requestId,int $officialId,array $conditions): void
@@ -82,6 +82,33 @@ class BorrowingService
     {
         $request=$this->requireRequest($requestId);$this->assertStaffActor($request,$officialId);if(!in_array($request['status'],['released','overdue'],true))throw new RuntimeException('Only released or overdue requests can be returned.');$items=$this->repository->borrowRequestItems($requestId);
         $db=db_connect();$db->transBegin();try{$model=new BorrowRequestItemModel();foreach($items as $item){$returnNow=(int)$item['quantity_released']-(int)$item['quantity_returned'];if(!self::validateReturnQuantities((int)$item['quantity_released'],(int)$item['quantity_returned'],$returnNow))throw new RuntimeException('Invalid return quantity.');$condition=(string)($conditions[(int)$item['id']]??'good');if(!array_key_exists($condition,config('BantayGamit')->conditions))$condition='good';$notes=trim((string)($damageNotes[(int)$item['id']]??''));$model->update((int)$item['id'],['quantity_returned'=>(int)$item['quantity_released'],'condition_on_return'=>$condition,'damage_notes'=>$notes?:null]);if($condition==='damaged'){$this->notifications->notifyRoles(['admin','barangay_official'],'damaged_equipment_reported',$item['equipment_name'].' was returned damaged on '.$request['request_number'].'.');}}(new BorrowRequestModel())->update($requestId,['status'=>'returned','returned_to'=>$officialId,'returned_at'=>date('Y-m-d H:i:s')]);$this->audit->log($officialId,'return_recorded','borrow_request',$requestId,'Recorded return for '.$request['request_number']);$this->notifications->notify((int)$request['borrower_id'],'equipment_returned','Return for '.$request['request_number'].' has been completed.');if($db->transStatus()===false)throw new RuntimeException('Return could not be recorded.');$db->transCommit();}catch(\Throwable $e){$db->transRollback();throw $e;}
+    }
+
+    public function undoReturn(int $requestId, int $officialId): void
+    {
+        $request = $this->requireRequest($requestId);
+        $this->assertStaffActor($request,$officialId);
+        if ($request['status'] !== 'returned') throw new RuntimeException('Only returned borrowings can be marked as not yet returned.');
+        $items = $this->repository->borrowRequestItems($requestId);
+        $this->sortItemsByEquipmentId($items);
+        $db = db_connect();
+        $db->transBegin();
+        try {
+            foreach ($items as $item) {
+                if (!$this->repository->lockEquipment((int)$item['equipment_id'])) throw new RuntimeException('Selected equipment no longer exists.');
+                if ((int)$item['quantity_released'] > $this->repository->availableQuantity((int)$item['equipment_id'])) throw new RuntimeException($item['equipment_name'].' no longer has enough available stock to mark this borrowing as not yet returned.');
+            }
+            $current = $db->query('SELECT status FROM borrow_requests WHERE id = ? FOR UPDATE', [$requestId])->getRowArray();
+            if (($current['status'] ?? '') !== 'returned') throw new RuntimeException('Only returned borrowings can be marked as not yet returned.');
+            $model = new BorrowRequestItemModel();
+            foreach ($items as $item) $model->update((int)$item['id'], ['quantity_returned'=>0,'condition_on_return'=>null,'damage_notes'=>null]);
+            (new BorrowRequestModel())->update($requestId,['status'=>$request['expected_return_date'] < date('Y-m-d') ? 'overdue' : 'released','returned_to'=>null,'returned_at'=>null]);
+            $number = $request['request_number'];
+            $this->audit->log($officialId,'return_undone','borrow_request',$requestId,'Marked '.$number.' as not yet returned');
+            $this->notifications->notify((int)$request['borrower_id'],'return_undone','Borrowing '.$number.' was marked as not yet returned.');
+            if ($db->transStatus() === false) throw new RuntimeException('Borrowing could not be updated.');
+            $db->transCommit();
+        } catch (\Throwable $e) { $db->transRollback(); throw $e; }
     }
 
     public function refreshOverdue(): int
@@ -113,7 +140,7 @@ class BorrowingService
 
     private function sortItemsByEquipmentId(array &$items): void { usort($items,static fn(array $a,array $b): int=>(int)$a['equipment_id']<=>(int)$b['equipment_id']); }
     private function transition(array $request,string $to,int $actorId,array $context=[]): void {$this->assertTransition($request['status'],$to);(new BorrowRequestModel())->update((int)$request['id'],['status'=>$to]);$this->audit->log($actorId,'request_'.$to,'borrow_request',(int)$request['id'],$context['message']??ucfirst($to).' '.$request['request_number']);}
-    private function assertTransition(string $from,string $to): void { if(!self::isTransitionAllowed($from,$to))throw new RuntimeException('Invalid request status transition from '.$from.' to '.$to.'.'); }
+    private function assertTransition(string $from,string $to): void { if(!self::isTransitionAllowed($from,$to))throw new RuntimeException('Invalid request status transition from '.($from==='rejected'?'disapproved':$from).' to '.($to==='rejected'?'disapproved':$to).'.'); }
     private function requireRequest(int $id): array { $r=$this->repository->findBorrowRequest($id);if(!$r)throw new RuntimeException('Borrowing request not found.');return $r; }
-    private function assertStaffActor(array $request,int $actorId): void { if((int)$request['borrower_id']===$actorId)throw new RuntimeException('A borrower cannot approve, reject, release, or receive their own request.'); }
+    private function assertStaffActor(array $request,int $actorId): void { if((int)$request['borrower_id']===$actorId)throw new RuntimeException('A borrower cannot approve, disapprove, release, or receive their own request.'); }
 }

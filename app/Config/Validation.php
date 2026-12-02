@@ -30,8 +30,8 @@ class Validation extends BaseConfig
     public array $equipment = [
         'asset_code' => 'required|max_length[40]',
         'name' => 'required|max_length[150]',
-        'category_id' => 'required|is_natural_no_zero',
-        'location_id' => 'required|is_natural_no_zero',
+        'category_name' => 'required|max_length[120]',
+        'location_name' => 'required|max_length[150]',
         'total_quantity' => 'required|is_natural',
         'unit' => 'required|max_length[40]',
         'condition' => 'required|in_list[excellent,good,fair,damaged]',
@@ -83,6 +83,13 @@ class Validation extends BaseConfig
 
     public array $borrowReject = [
         'rejection_reason' => 'required|max_length[2000]',
+    ];
+
+    public array $borrowReject_errors = [
+        'rejection_reason' => [
+            'required' => 'A reason for disapproval is required.',
+            'max_length' => 'The reason for disapproval must not exceed 2000 characters.',
+        ],
     ];
 
     public array $maintenance = [

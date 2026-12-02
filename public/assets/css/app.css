@@ -213,3 +213,15 @@ input[type="number"]::-moz-focus-inner{border:0;padding:0}
 /* Mobile profile avatar visibility */
 @media(max-width:900px){.profile-button .profile-avatar{display:grid!important;visibility:visible!important;opacity:1!important}.profile-button .profile-copy{display:none!important}.profile-button .profile-avatar img{display:block!important;visibility:visible!important;opacity:1!important;width:100%;height:100%;object-fit:cover;object-position:center;overflow:hidden}}
 @media(max-width:480px){.profile-button{display:flex!important;align-items:center!important;justify-content:center!important;min-width:46px;width:46px;height:46px;padding:4px!important}.profile-button .profile-avatar{width:38px;height:38px;min-width:38px;flex:0 0 38px;border-radius:50%;overflow:hidden}}
+
+.chip.decision{font-size:11px;padding:5px 11px;letter-spacing:.04em}
+.table-wrap tr.row-overdue td{background:#fff5f5}.table-wrap tr.row-overdue td.actions{background:#fff5f5}.text-danger{color:#c62828;font-weight:700}
+.page-heading{flex-wrap:wrap}.page-heading p{overflow-wrap:anywhere}
+.table-wrap .nowrap{white-space:nowrap}
+.maintenance-table{min-width:1040px}
+.maintenance-table th.actions-head,.maintenance-table td.actions{min-width:300px;width:300px}
+.maintenance-table td.actions .maintenance-action{display:inline-flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:8px}
+.maintenance-table td.actions select{width:170px;min-width:170px;min-height:34px;padding-top:6px;padding-bottom:6px}
+.action-done{display:inline-flex;align-items:center;font-weight:700;font-size:12px;color:var(--grey-500)}.action-done.success{color:#087f23}
+@media(max-width:900px){.maintenance-table td.actions .maintenance-action{flex-wrap:nowrap}}
+.user-link{color:var(--secondary-dark)}.user-link:hover b{text-decoration:underline}

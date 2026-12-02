@@ -22,7 +22,7 @@ class BantayGamit extends BaseConfig
     ];
 
     public array $requestStatuses = [
-        'pending' => 'Pending', 'approved' => 'Approved', 'rejected' => 'Rejected',
+        'pending' => 'Pending', 'approved' => 'APPROVED', 'rejected' => 'DISAPPROVED',
         'cancelled' => 'Cancelled', 'released' => 'Released', 'returned' => 'Returned', 'overdue' => 'Overdue',
     ];
 
@@ -33,15 +33,14 @@ class BantayGamit extends BaseConfig
 
     public array $menus = [
         'admin' => [
-            ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'], ['equipment-categories','Categories','sliders'],
-            ['equipment-locations','Locations','target'], ['borrow-requests','Borrow Requests','clipboard-check'], ['borrowings','Active Borrowings','trophy'],
-            ['returns','Returns','calendar-clock'], ['maintenance','Maintenance','settings'], ['users','Users','users'], ['reports','Reports','chart-bar'],
-            ['notifications','Notifications','bell'], ['audit-logs','Audit Logs','clipboard-score'], ['settings','Settings','settings'],
+            ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'],
+            ['borrow-requests','Borrow Requests','clipboard-check'], ['borrowings','Borrowings','trophy'],
+            ['maintenance','Maintenance','settings'], ['users','Users','users'],
         ],
         'barangay_official' => [
-            ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'], ['borrow-requests','Borrow Requests','clipboard-check'],
-            ['borrowings','Active Borrowings','trophy'], ['returns','Returns','calendar-clock'], ['maintenance','Maintenance','settings'],
-            ['reports','Reports','chart-bar'], ['notifications','Notifications','bell'], ['profile','Profile / Settings','settings'],
+            ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'],
+            ['borrow-requests','Borrow Requests','clipboard-check'], ['borrowings','Borrowings','trophy'],
+            ['maintenance','Maintenance','settings'], ['users','Users','users'],
         ],
         'borrower' => [
             ['dashboard','Dashboard','dashboard'], ['equipment','Browse Equipment','dumbbell'], ['borrow-requests','My Requests','clipboard-check'],
