@@ -52,7 +52,10 @@ class MigrateCommand extends BaseCommand
             $this->sectionRow('📦', 'Database', $db->database . ' @ ' . $db->hostname . '  ·  ' . $db->DBDriver, 'light_cyan');
 
             if ($pending === []) {
-                $this->summaryLine('✨', 'Up to date — no pending migrations.');
+                $this->sectionRow('⏳', 'Pending', '0 migrations', 'light_green');
+                $this->summaryLine('✨', 'No pending migrations. ' . ($migrations === []
+                    ? 'No migration files were found.'
+                    : 'All existing migrations are already applied.'));
                 $this->blankLine();
 
                 $latestBatch = 0;

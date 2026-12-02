@@ -57,6 +57,7 @@ class SeedCommand extends BaseCommand
             'unchanged' => 0,
         ];
         $unchangedSeeders = 0;
+        $untrackedSeeders = 0;
         $overallStart = microtime(true);
 
         foreach ($sequence as $seederClass) {
@@ -79,10 +80,14 @@ class SeedCommand extends BaseCommand
                 $hasChanges = (int) ($stats['inserted'] ?? 0) > 0
                     || (int) ($stats['updated'] ?? 0) > 0;
 
-                if ($hasChanges || ! $hasStats) {
+                if (! $hasStats) {
+                    $untrackedSeeders++;
+                    $this->sectionRow('✨', $this->shortClass($seederClass), 'Completed; change statistics unavailable.', 'light_gray');
+                } elseif ($hasChanges) {
                     $this->seederRow($seederClass, $stats, $elapsed);
                 } else {
                     $unchangedSeeders++;
+                    $this->sectionRow('⏭️', $this->shortClass($seederClass), 'Already up to date; no pending seed data.', 'light_gray');
                 }
             } catch (Throwable $e) {
                 $elapsed = microtime(true) - $start;
@@ -99,8 +104,9 @@ class SeedCommand extends BaseCommand
         $this->blankLine();
         $this->divider();
 
-        if ($totals['inserted'] === 0 && $totals['updated'] === 0) {
-            $this->summaryLine('✨', 'No pending seed data — database is already up to date.', 'light_green');
+        if ($unchangedSeeders === count($sequence) && $untrackedSeeders === 0) {
+            $this->sectionRow('⏳', 'Pending', '0 seeders', 'light_green');
+            $this->summaryLine('✨', 'No pending seeders. All selected seeders are already up to date.', 'light_green');
             $this->sectionRow(
                 '📚',
                 'Checked',
@@ -121,9 +127,13 @@ class SeedCommand extends BaseCommand
 
             $this->summaryLine(
                 '🌱',
-                'Seeded  ·  ' . $totals['inserted'] . ' new  ·  ' . $totals['updated'] . ' updated  ·  '
+                ($untrackedSeeders > 0 ? 'Reported changes' : 'Seeded') . '  ·  ' . $totals['inserted'] . ' new  ·  ' . $totals['updated'] . ' updated  ·  '
                 . $totals['unchanged'] . ' unchanged  ·  ' . $this->formatDuration($elapsed),
             );
+        }
+
+        if ($untrackedSeeders > 0) {
+            $this->warningLine($this->pluralize($untrackedSeeders, 'seeder') . ' did not report change statistics; pending seed data could not be verified.');
         }
 
         if ($targetClass === BantayGamitSeeder::class) {

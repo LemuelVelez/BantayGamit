@@ -68,7 +68,7 @@ class MigrateStatusCommand extends BaseCommand
             $this->blankLine();
 
             if ($migrations === []) {
-                $this->warningLine('No migrations were found.');
+                $this->warningLine('No migration files were found. No pending migrations.');
 
                 return EXIT_SUCCESS;
             }
@@ -79,7 +79,11 @@ class MigrateStatusCommand extends BaseCommand
 
             $this->blankLine();
             $this->divider();
-            $this->summaryLine('✨', 'Status complete  ·  read-only');
+            if ($pendingCount === 0) {
+                $this->summaryLine('✨', 'No pending migrations. All existing migrations are already applied.');
+            } else {
+                $this->summaryLine('✨', 'Status complete  ·  read-only');
+            }
 
             return EXIT_SUCCESS;
         } catch (Throwable $e) {
