@@ -34,17 +34,16 @@ class BantayGamit extends BaseConfig
     public array $menus = [
         'admin' => [
             ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'],
-            ['borrow-requests','Borrow Requests','clipboard-check'], ['borrowings','Borrowings','trophy'],
+            ['borrowings','Borrowings','clipboard-check'],
             ['maintenance','Maintenance','settings'], ['users','Users','users'],
         ],
         'barangay_official' => [
             ['dashboard','Dashboard','dashboard'], ['equipment','Equipment','dumbbell'],
-            ['borrow-requests','Borrow Requests','clipboard-check'], ['borrowings','Borrowings','trophy'],
+            ['borrowings','Borrowings','clipboard-check'],
             ['maintenance','Maintenance','settings'], ['users','Users','users'],
         ],
         'borrower' => [
-            ['dashboard','Dashboard','dashboard'], ['equipment','Browse Equipment','dumbbell'], ['borrow-requests','My Requests','clipboard-check'],
-            ['borrowings','Borrowed Equipment','trophy'], ['borrow-history','Borrowing History','calendar'],
+            ['dashboard','Dashboard','dashboard'], ['equipment','Browse Equipment','dumbbell'], ['borrowings','My Borrowings','clipboard-check'],
             ['notifications','Notifications','bell'], ['profile','Profile / Settings','settings'],
         ],
     ];

@@ -1,32 +1,39 @@
-<?php if(!empty($legacyHistory)): ?>
-<div class="table-wrap" role="region" aria-label="Borrowing requests table" tabindex="0"><table><thead><tr><th>Request</th><?php if((string)session()->get('role')!=='borrower'): ?><th>Borrower</th><?php endif; ?><th>Purpose</th><th>Dates</th><th class="number">Items</th><th>Status</th><th class="actions-head">Actions</th></tr></thead><tbody><?php foreach($requests as $r): ?><tr><td><b><?= esc($r['request_number']) ?></b><small><?= esc(fmt_date($r['created_at'],true)) ?></small></td><?php if((string)session()->get('role')!=='borrower'): ?><td><?= esc($r['borrower_name']) ?></td><?php endif; ?><td class="truncate-cell"><?= esc($r['purpose']) ?></td><td><?= esc(fmt_date($r['requested_date'])) ?><small>Return: <?= esc(fmt_date($r['expected_return_date'])) ?></small></td><td class="number"><?= (int)$r['item_count'] ?> item(s)<small><?= (int)$r['requested_units'] ?> units</small></td><td><?= view('partials/status_badge',['status'=>$r['status']]) ?></td><td class="actions"><a class="btn small" href="<?= site_url('borrow-requests/'.$r['id']) ?>">View</a></td></tr><?php endforeach; ?><?php if(empty($requests)): ?><tr><td colspan="7"><div class="empty">No borrowing requests found.</div></td></tr><?php endif; ?></tbody></table></div>
-<?php else: ?>
-<?php $staff = current_role() !== 'borrower'; $actions = $staff && ($showActions ?? true); $rejectId = (int)session()->getFlashdata('reject_request_id'); ?>
-<div class="table-wrap" role="region" aria-label="Borrowing requests table" tabindex="0">
-<table><thead><tr><th>Request</th><?php if($staff): ?><th>Borrower</th><?php endif; ?><th>Purpose</th><th>Dates</th><th class="number">Items</th><th>Decision</th><th class="actions-head">Actions</th></tr></thead><tbody>
+<?php $staff=current_role()!=='borrower';$actions=$showActions??true;$rejectId=(int)session()->getFlashdata('reject_request_id'); ?>
+<div class="table-wrap" role="region" aria-label="Borrowings table" tabindex="0">
+<table><thead><tr><th>Request</th><?php if($staff): ?><th>Borrower</th><?php endif; ?><th>Equipment</th><th>Purpose</th><th>Dates</th><th>Decision</th><th>Return Status</th><th class="actions-head">Actions</th></tr></thead><tbody>
 <?php foreach($requests as $r): ?>
-<tr><td><b><?= esc($r['request_number']) ?></b><small><?= esc(fmt_date($r['created_at'],true)) ?></small></td>
+<tr class="<?= $r['status']==='overdue'?'row-overdue':'' ?>"><td><b><?= esc($r['request_number']) ?></b><small><?= esc(fmt_date($r['created_at'],true)) ?></small></td>
 <?php if($staff): ?><td><?= esc($r['borrower_name']) ?></td><?php endif; ?>
-<td class="truncate-cell"><?= esc($r['purpose']) ?></td><td><?= esc(fmt_date($r['requested_date'])) ?><small>Return: <?= esc(fmt_date($r['expected_return_date'])) ?></small></td>
-<td class="number"><?= (int)$r['item_count'] ?> item(s)<small><?= (int)$r['requested_units'] ?> units</small></td>
-<td><?= view('partials/decision_badge',['status'=>$r['status']]) ?>
-<?php if($r['status']==='released'): ?><small>Released – not yet returned</small>
-<?php elseif($r['status']==='overdue'): ?><small>Overdue – not yet returned</small>
-<?php elseif($r['status']==='returned'): ?><small>Returned <?= esc(fmt_date($r['returned_at'])) ?></small>
-<?php elseif($r['status']==='rejected' && !empty($r['rejection_reason'])): ?><small class="truncate-cell">Reason: <?= esc($r['rejection_reason']) ?></small><?php endif; ?></td>
-<td class="actions"><a class="btn small" href="<?= site_url('borrow-requests/'.$r['id']) ?>">View</a>
-<?php if($actions && $r['status']==='pending'): ?>
-<form method="post" class="inline-form" action="<?= site_url('borrow-requests/'.$r['id'].'/approve') ?>" data-confirm="Approve borrowing request <?= esc($r['request_number'],'attr') ?>? The requested quantities will be reserved."><?= csrf_field() ?><button class="btn small primary" type="submit">Approve</button></form>
+<td><?= esc($r['equipment_summary']?:'—') ?><small><?= (int)$r['item_count'] ?> item(s) · <?= (int)(in_array($r['status'],['released','overdue','returned'],true)?$r['units_released']:$r['requested_units']) ?> unit(s)</small><?php if(in_array($r['status'],['released','overdue'],true)): ?><small><?= (int)$r['units_outstanding'] ?> not yet returned</small><?php endif; ?></td>
+<td class="truncate-cell"><?= esc($r['purpose']) ?></td>
+<td class="nowrap">Requested: <?= esc(fmt_date($r['requested_date'])) ?><small>Due: <?= esc(fmt_date($r['expected_return_date'])) ?></small><?php if(!empty($r['released_at'])): ?><small>Borrowed: <?= esc(fmt_date($r['released_at'])) ?></small><?php endif; ?><?php if($r['status']==='overdue'): ?><small class="text-danger">Overdue by <?= (int)(new DateTime($r['expected_return_date']))->diff(new DateTime('today'))->days ?> day(s)</small><?php endif; ?></td>
+<td><?= view('partials/decision_badge',['status'=>$r['status']]) ?><?php if($r['status']==='rejected'&&!empty($r['rejection_reason'])): ?><small>Reason: <?= esc($r['rejection_reason']) ?></small><?php endif; ?></td>
+<td><?php if($r['status']==='approved'): ?>Awaiting release<?php elseif($r['status']==='released'): ?><span class="chip warning">Not Yet Returned</span><?php elseif($r['status']==='overdue'): ?><span class="chip danger">Overdue – Not Yet Returned</span><?php elseif($r['status']==='returned'): ?><?= view('partials/status_badge',['status'=>'returned']) ?><small><?= esc(fmt_date($r['returned_at'],true)) ?></small><?php else: ?>—<?php endif; ?></td>
+<td class="actions"><a class="btn small" href="<?= esc(site_url('borrow-requests/'.$r['id']),'attr') ?>">View</a>
+<?php if($actions&&$staff): ?>
+<?php if($r['status']==='pending'): ?>
+<form method="post" class="inline-form" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/approve'),'attr') ?>" data-confirm="Approve borrowing request <?= esc($r['request_number'],'attr') ?>? The requested quantities will be reserved."><?= csrf_field() ?><button class="btn small primary" type="submit">Approve</button></form>
 <button class="btn small danger" type="button" data-dialog-open="disapprove-request-<?= (int)$r['id'] ?>">Disapprove</button>
-<?php endif; ?></td></tr>
+<?php elseif($r['status']==='approved'): ?><button class="btn small primary" type="button" data-dialog-open="release-<?= (int)$r['id'] ?>">Release</button>
+<?php elseif(in_array($r['status'],['released','overdue'],true)): ?><button class="btn small primary" type="button" data-dialog-open="return-<?= (int)$r['id'] ?>">Mark as Returned</button>
+<?php elseif($r['status']==='returned'): ?><form method="post" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/undo-return'),'attr') ?>" data-confirm="Mark <?= esc($r['request_number'],'attr') ?> as not yet returned? The equipment will be counted as borrowed again."><?= csrf_field() ?><button class="btn small ghost" type="submit">Mark Not Yet Returned</button></form><?php endif; ?>
+<?php elseif($actions&&!$staff&&$r['status']==='pending'): ?><form method="post" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/cancel'),'attr') ?>" data-confirm="Cancel borrowing request <?= esc($r['request_number'],'attr') ?>? This cannot be undone."><?= csrf_field() ?><button class="btn small danger" type="submit">Cancel</button></form><?php endif; ?>
+</td></tr>
 <?php endforeach; ?>
-<?php if(empty($requests)): ?><tr><td colspan="<?= $staff?7:6 ?>"><div class="empty">No borrowing requests found.</div></td></tr><?php endif; ?>
+<?php if(empty($requests)): ?><tr><td colspan="<?= $staff?8:7 ?>"><div class="empty">No borrowing records found.</div></td></tr><?php endif; ?>
 </tbody></table></div>
-<?php if($actions): foreach($requests as $r): if($r['status']!=='pending') continue; ?>
+<?php if($actions&&$staff): foreach($requests as $r): if($r['status']==='pending'): ?>
 <dialog class="form-dialog" id="disapprove-request-<?= (int)$r['id'] ?>" <?= $rejectId===(int)$r['id']?'data-dialog-auto-open':'' ?>>
 <div class="dialog-head"><h2>Disapprove <?= esc($r['request_number']) ?></h2><button type="button" data-dialog-close aria-label="Close dialog"><?= ui_icon('x') ?></button></div>
-<form method="post" action="<?= site_url('borrow-requests/'.$r['id'].'/reject') ?>" class="stack-form" data-confirm="Disapprove borrowing request <?= esc($r['request_number'],'attr') ?>? The borrower will be notified with the reason you entered."><?= csrf_field() ?>
-<label>Reason for disapproval <span>*</span><textarea name="rejection_reason" rows="5" placeholder="Explain why so the borrower can adjust and resubmit" required<?= $rejectId===(int)$r['id']?form_invalid('rejection_reason'):'' ?>><?= $rejectId===(int)$r['id']?esc(old('rejection_reason')):'' ?></textarea><?= $rejectId===(int)$r['id']?form_error('rejection_reason'):'' ?></label>
+<form method="post" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/reject'),'attr') ?>" class="stack-form" data-confirm="Disapprove borrowing request <?= esc($r['request_number'],'attr') ?>? The borrower will be notified with the reason you entered."><?= csrf_field() ?>
+<label>Reason for disapproval (shown to the borrower) <span>*</span><textarea name="rejection_reason" rows="5" placeholder="Explain why so the borrower can adjust and resubmit" required<?= $rejectId===(int)$r['id']?form_invalid('rejection_reason'):'' ?>><?= $rejectId===(int)$r['id']?esc(old('rejection_reason')):'' ?></textarea><?= $rejectId===(int)$r['id']?form_error('rejection_reason'):'' ?></label>
 <div class="form-actions"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn danger" type="submit">Disapprove Request</button></div></form></dialog>
-<?php endforeach; endif; ?>
-<?php endif; ?>
+<?php elseif($r['status']==='approved'): ?>
+<dialog class="form-dialog" id="release-<?= (int)$r['id'] ?>"><div class="dialog-head"><h2>Release <?= esc($r['request_number']) ?></h2><button type="button" data-dialog-close aria-label="Close dialog"><?= ui_icon('x') ?></button></div>
+<form method="post" class="stack-form" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/release'),'attr') ?>" data-confirm="Record release for <?= esc($r['request_number'],'attr') ?>? This will mark the equipment as physically released to the borrower."><?= csrf_field() ?><p>Record condition at physical release.</p><?php foreach(($itemsByRequest[$r['id']]??[]) as $item): ?><label><?= esc($item['equipment_name']) ?><select name="condition_on_release[<?= (int)$item['id'] ?>]"><?php foreach(config('BantayGamit')->conditions as $k=>$v): ?><option value="<?= esc($k) ?>" <?= $item['condition_on_release']===$k||(!$item['condition_on_release']&&$k==='good')?'selected':'' ?>><?= esc($v) ?></option><?php endforeach; ?></select></label><?php endforeach; ?><div class="form-actions"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn primary" type="submit">Record Release</button></div></form></dialog>
+<?php elseif(in_array($r['status'],['released','overdue'],true)): ?>
+<dialog class="form-dialog" id="return-<?= (int)$r['id'] ?>"><div class="dialog-head"><h2>Mark <?= esc($r['request_number']) ?> as Returned</h2><button type="button" data-dialog-close aria-label="Close dialog"><?= ui_icon('x') ?></button></div>
+<form method="post" class="stack-form" action="<?= esc(site_url('borrow-requests/'.$r['id'].'/return'),'attr') ?>" data-confirm="Mark <?= esc($r['request_number'],'attr') ?> as returned? The return date is recorded automatically and the quantities go back to available stock."><?= csrf_field() ?>
+<?php foreach(($itemsByRequest[$r['id']]??[]) as $item): ?><div class="return-item"><b><?= esc($item['equipment_name']) ?></b><label>Return Condition<select name="condition_on_return[<?= (int)$item['id'] ?>]"><?php foreach(config('BantayGamit')->conditions as $k=>$v): ?><option value="<?= esc($k) ?>" <?= $k==='good'?'selected':'' ?>><?= esc($v) ?></option><?php endforeach; ?></select></label><label>Damage / Loss Notes<textarea name="damage_notes[<?= (int)$item['id'] ?>]" rows="2"></textarea></label></div><?php endforeach; ?>
+<div class="form-actions"><button class="btn" type="button" data-dialog-close>Cancel</button><button class="btn primary" type="submit">Confirm Return</button></div></form></dialog>
+<?php endif; endforeach; endif; ?>

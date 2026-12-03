@@ -94,53 +94,32 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
 
     public function borrowRequests(string $role, int $userId, ?string $status = null): array
     {
-        $b=$this->db->table('borrow_requests br')->select('br.*,u.display_name AS borrower_name, COUNT(bri.id) AS item_count, COALESCE(SUM(bri.quantity_requested),0) AS requested_units', false)
-            ->join('users u','u.id=br.borrower_id')->join('borrow_request_items bri','bri.borrow_request_id=br.id','left')->groupBy('br.id');
+        $b=$this->borrowingRecordsBuilder();
         if($role==='borrower')$b->where('br.borrower_id',$userId); if($status)$b->where('br.status',$status);
         return $b->orderBy('br.created_at','DESC')->get()->getResultArray();
     }
 
-    public function borrowRequestsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array
+    public function borrowingRecordsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array
     {
-        $status = trim((string) ($filters['status'] ?? ''));
-        $decision = trim((string)($filters['decision'] ?? ''));
-        $q = trim((string) ($filters['q'] ?? ''));
-        $count = $this->db->table('borrow_requests br')->join('users u', 'u.id=br.borrower_id');
-        $this->applyBorrowRequestFilters($count, $role, $userId, $status, $q, $decision);
+        $view = trim((string)($filters['view'] ?? ''));
+        $q = trim((string)($filters['q'] ?? ''));
+        $count = $this->db->table('borrow_requests br')->join('users u','u.id=br.borrower_id');
+        $this->applyBorrowingRecordFilters($count,$role,$userId,$view,$q);
         $total = $count->countAllResults();
-        $page = $this->normalizePage($page, $perPage, $total);
-
-        $rows = $this->db->table('borrow_requests br')
-            ->select('br.*,u.display_name AS borrower_name,COUNT(bri.id) AS item_count,COALESCE(SUM(bri.quantity_requested),0) AS requested_units', false)
-            ->join('users u', 'u.id=br.borrower_id')
-            ->join('borrow_request_items bri', 'bri.borrow_request_id=br.id', 'left')
-            ->groupBy('br.id');
-        $this->applyBorrowRequestFilters($rows, $role, $userId, $status, $q, $decision);
-        $result = $rows->orderBy('br.created_at', 'DESC')->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
-        return ['rows' => $result, 'total' => $total, 'page' => $page];
+        $page = $this->normalizePage($page,$perPage,$total);
+        $rows = $this->borrowingRecordsBuilder();
+        $this->applyBorrowingRecordFilters($rows,$role,$userId,$view,$q);
+        $result = $rows->orderBy("CASE br.status WHEN 'pending' THEN 1 WHEN 'overdue' THEN 2 WHEN 'approved' THEN 3 WHEN 'released' THEN 4 ELSE 5 END",'ASC',false)
+            ->orderBy('br.created_at','DESC')->orderBy('br.id','DESC')->limit($perPage,($page-1)*$perPage)->get()->getResultArray();
+        return ['rows'=>$result,'total'=>$total,'page'=>$page];
     }
 
-    public function borrowingsPage(string $role, int $userId, array $filters, int $page, int $perPage = 20): array
+    private function borrowingRecordsBuilder()
     {
-        $statuses = match ($filters['return_status'] ?? '') {
-            'not_returned' => ['released','overdue'],
-            'overdue' => ['overdue'],
-            'returned' => ['returned'],
-            default => ['released','overdue','returned'],
-        };
-        $q = trim((string)($filters['q'] ?? ''));
-        $base = function () use ($role,$userId,$statuses,$q) {
-            $b = $this->db->table('borrow_requests br')->join('users u','u.id=br.borrower_id')->whereIn('br.status',$statuses);
-            if ($role === 'borrower') $b->where('br.borrower_id',$userId);
-            if ($q !== '') $b->groupStart()->like('br.request_number',$q)->orLike('u.display_name',$q)->groupEnd();
-            return $b;
-        };
-        $total = $base()->countAllResults();
-        $page = $this->normalizePage($page,$perPage,$total);
-        $rows = $base()->join('borrow_request_items bri','bri.borrow_request_id=br.id')->join('equipment e','e.id=bri.equipment_id')
-            ->select("br.id, br.request_number, br.status, br.borrower_id, br.released_at, br.expected_return_date, br.returned_at, u.display_name AS borrower_name, GROUP_CONCAT(CONCAT(bri.quantity_released,'× ',e.name) ORDER BY e.name SEPARATOR ', ') AS equipment_summary, COALESCE(SUM(bri.quantity_released),0) AS units_released",false)
-            ->groupBy('br.id')->orderBy("FIELD(br.status,'overdue','released','returned')",'',false)->orderBy('br.expected_return_date','ASC')->orderBy('br.returned_at','DESC')->limit($perPage,($page-1)*$perPage)->get()->getResultArray();
-        return ['rows'=>$rows,'total'=>$total,'page'=>$page];
+        return $this->db->table('borrow_requests br')->join('users u','u.id=br.borrower_id')
+            ->join('borrow_request_items bri','bri.borrow_request_id=br.id','left')->join('equipment e','e.id=bri.equipment_id','left')
+            ->select("br.*,u.display_name AS borrower_name,COUNT(bri.id) AS item_count,COALESCE(SUM(bri.quantity_requested),0) AS requested_units,COALESCE(SUM(bri.quantity_released),0) AS units_released,COALESCE(SUM(GREATEST(bri.quantity_released-bri.quantity_returned,0)),0) AS units_outstanding,COALESCE(GROUP_CONCAT(CONCAT(CASE WHEN br.released_at IS NOT NULL OR br.status IN ('released','overdue','returned') THEN bri.quantity_released ELSE bri.quantity_requested END,'× ',e.name) ORDER BY e.name SEPARATOR ', '),'') AS equipment_summary",false)
+            ->groupBy('br.id');
     }
 
     public function userUnreturnedCounts(): array
@@ -161,7 +140,7 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
 
     public function userOpenRequests(int $userId): array
     {
-        return array_values(array_filter($this->borrowRequests('borrower',$userId),static fn($r)=>in_array($r['status'],['pending','approved'],true)));
+        return $this->borrowingRecordsBuilder()->where('br.borrower_id',$userId)->whereIn('br.status',['pending','approved'])->orderBy('br.created_at','DESC')->get()->getResultArray();
     }
 
     public function findBorrowRequest(int $id): ?array
@@ -263,15 +242,21 @@ class MySqlEquipmentRepository implements EquipmentRepositoryInterface
         return $builder;
     }
 
-    private function applyBorrowRequestFilters($builder, string $role, int $userId, string $status, string $q, string $decision = ''): void
+    private function applyBorrowingRecordFilters($builder, string $role, int $userId, string $view, string $q): void
     {
-        if ($role === 'borrower') $builder->where('br.borrower_id', $userId);
-        if ($decision === 'approved') $builder->whereIn('br.status',['approved','released','overdue','returned']);
-        elseif ($decision === 'disapproved') $builder->where('br.status','rejected');
-        elseif (in_array($decision,['pending','cancelled'],true)) $builder->where('br.status',$decision);
-        if ($status !== '' && array_key_exists($status, config('BantayGamit')->requestStatuses)) $builder->where('br.status', $status);
+        if ($role === 'borrower') $builder->where('br.borrower_id',$userId);
+        $statuses = match ($view) {
+            'not_returned' => ['released','overdue'],
+            'disapproved' => ['rejected'],
+            'pending','approved','overdue','returned','cancelled' => [$view],
+            default => [],
+        };
+        if ($statuses) $builder->whereIn('br.status',$statuses);
         if ($q !== '') {
-            $builder->groupStart()->like('br.request_number', $q)->orLike('br.purpose', $q)->orLike('u.display_name', $q)->groupEnd();
+            $equipmentMatches = $this->db->table('borrow_request_items search_items')->select('search_items.borrow_request_id')
+                ->join('equipment search_equipment','search_equipment.id=search_items.equipment_id')->like('search_equipment.name',$q);
+            $builder->groupStart()->like('br.request_number',$q)->orLike('br.purpose',$q)->orLike('u.display_name',$q)
+                ->orWhereIn('br.id',$equipmentMatches)->groupEnd();
         }
     }
 
